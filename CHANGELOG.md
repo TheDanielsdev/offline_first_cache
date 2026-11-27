@@ -1,3 +1,7 @@
+## 0.1.1
+
+* **Dependency Constraints:** Updated `dio` lower bound constraint to `^5.5.0` to ensure full compatibility with `DioMediaType` during dependency downgrade testing.
+
 ## 0.1.0
 
 * **Drop-in UI Widgets:**
