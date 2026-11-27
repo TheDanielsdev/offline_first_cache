@@ -27,11 +27,11 @@ class QueueManager {
     required void Function(OfflineEvent) emit,
     this.maxRetries = 3,
     BackoffCalculator? backoff,
-  }) : _queueBox = queueBox,
-       _deadLetterBox = deadLetterBox,
-       _logger = logger,
-       _emit = emit,
-       backoff = backoff ?? BackoffCalculator();
+  })  : _queueBox = queueBox,
+        _deadLetterBox = deadLetterBox,
+        _logger = logger,
+        _emit = emit,
+        backoff = backoff ?? BackoffCalculator();
 
   /// Enqueue a request. Returns null if deduplicated, or the new request ID.
   Future<String?> enqueue({
@@ -93,11 +93,12 @@ class QueueManager {
 
   /// Returns all pending requests sorted by priority desc, then createdAt asc.
   List<PendingRequest> get prioritizedQueue {
-    return _queueBox.values.toList()..sort((a, b) {
-      final pCmp = b.priority.compareTo(a.priority);
-      if (pCmp != 0) return pCmp;
-      return a.createdAt.compareTo(b.createdAt);
-    });
+    return _queueBox.values.toList()
+      ..sort((a, b) {
+        final pCmp = b.priority.compareTo(a.priority);
+        if (pCmp != 0) return pCmp;
+        return a.createdAt.compareTo(b.createdAt);
+      });
   }
 
   /// Remove expired requests and move permanently-failed ones to dead letter.

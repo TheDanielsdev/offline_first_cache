@@ -38,8 +38,8 @@ class CachedItem extends HiveObject {
     this.etag,
     this.lastModified,
     DateTime? lastAccessedAt,
-  }) : cachedAt = cachedAt ?? DateTime.now(),
-       lastAccessedAt = lastAccessedAt ?? cachedAt ?? DateTime.now();
+  })  : cachedAt = cachedAt ?? DateTime.now(),
+        lastAccessedAt = lastAccessedAt ?? cachedAt ?? DateTime.now();
 
   bool get isExpired =>
       DateTime.now().difference(cachedAt).inSeconds >= ttlSeconds;

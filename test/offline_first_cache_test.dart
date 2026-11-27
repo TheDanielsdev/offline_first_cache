@@ -644,37 +644,45 @@ void main() {
       expect(policy.shouldRetry(ex, 2), isTrue);
     });
 
-    test('shouldRetry returns false on standard 4xx client errors except 408/429', () {
+    test(
+        'shouldRetry returns false on standard 4xx client errors except 408/429',
+        () {
       const policy = DefaultOfflineRetryPolicy(maxRetries: 3);
-      
+
       final ex400 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 400),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 400),
         type: DioExceptionType.badResponse,
       );
       final ex401 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 401),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 401),
         type: DioExceptionType.badResponse,
       );
       final ex404 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 404),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 404),
         type: DioExceptionType.badResponse,
       );
       final ex408 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 408),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 408),
         type: DioExceptionType.badResponse,
       );
       final ex429 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 429),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 429),
         type: DioExceptionType.badResponse,
       );
       final ex500 = DioException(
         requestOptions: RequestOptions(path: 'u'),
-        response: Response(requestOptions: RequestOptions(path: 'u'), statusCode: 500),
+        response: Response(
+            requestOptions: RequestOptions(path: 'u'), statusCode: 500),
         type: DioExceptionType.badResponse,
       );
 
@@ -729,7 +737,8 @@ void main() {
       expect(merged[1]['id'], equals('1'));
     });
 
-    test('PUT replaces matching item in list or appends if not found', () async {
+    test('PUT replaces matching item in list or appends if not found',
+        () async {
       // 1. Replace existing
       await client.put('/items/1', data: {'id': '1', 'name': 'Item 1 Updated'});
       // 2. Put not found (inserts at beginning)
@@ -743,7 +752,7 @@ void main() {
       final merged = client.mergePendingMutations('/items', cached);
       expect(merged, isList);
       expect(merged.length, equals(3));
-      
+
       // Since it's processed in queue order, item 99 is inserted first, then item 1 is replaced
       final item99 = merged.firstWhere((item) => item['id'] == '99');
       final item1 = merged.firstWhere((item) => item['id'] == '1');
@@ -751,10 +760,11 @@ void main() {
       expect(item1['name'], equals('Item 1 Updated'));
     });
 
-    test('PATCH partially updates matching item in list and single map', () async {
+    test('PATCH partially updates matching item in list and single map',
+        () async {
       // 1. Patch item in list
       await client.patch('/items/1', data: {'name': 'Patched Name'});
-      
+
       final cachedList = [
         {'id': '1', 'name': 'Item 1', 'desc': 'Original description'}
       ];
@@ -765,17 +775,22 @@ void main() {
       expect(mergedList[0]['desc'], equals('Original description'));
 
       // 2. Patch single map
-      final cachedMap = {'id': '1', 'name': 'Item 1', 'desc': 'Original description'};
+      final cachedMap = {
+        'id': '1',
+        'name': 'Item 1',
+        'desc': 'Original description'
+      };
       final mergedMap = client.mergePendingMutations('/items/1', cachedMap);
       expect(mergedMap['id'], equals('1'));
       expect(mergedMap['name'], equals('Patched Name'));
       expect(mergedMap['desc'], equals('Original description'));
     });
 
-    test('DELETE removes matching item from list and returns null for map', () async {
+    test('DELETE removes matching item from list and returns null for map',
+        () async {
       // 1. Delete item in list
       await client.delete('/items/1');
-      
+
       final cachedList = [
         {'id': '1', 'name': 'Item 1'},
         {'id': '2', 'name': 'Item 2'}

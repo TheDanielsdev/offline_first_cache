@@ -1,6 +1,6 @@
 name: offline_first_cache
 description: "An offline-first HTTP client and caching engine for Flutter/Dart with request queuing, GET caching, dead-letter handling, and a Queue Inspector UI."
-version: 0.0.10
+version: 0.1.0
 homepage: https://github.com/TheDanielsdev/offline_first_cache
 repository: https://github.com/TheDanielsdev/offline_first_cache
 issue_tracker: https://github.com/TheDanielsdev/offline_first_cache/issues

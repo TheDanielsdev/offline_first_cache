@@ -82,7 +82,8 @@ void main() {
 
   int n = 0;
 
-  Future<OfflineHttpClient> makeClient(Dio dio, {OfflineClientConfig? config}) async {
+  Future<OfflineHttpClient> makeClient(Dio dio,
+      {OfflineClientConfig? config}) async {
     n++;
     final client = OfflineHttpClient(
       dio,
@@ -254,7 +255,8 @@ void main() {
       await offlineClient.dispose();
 
       // Mock 400 Bad Request response for the retry attempt
-      final dio = _mockDio(statusCode: 400, responseData: {'error': 'Bad Request'});
+      final dio =
+          _mockDio(statusCode: 400, responseData: {'error': 'Bad Request'});
 
       final client = await makeClient(
         dio,

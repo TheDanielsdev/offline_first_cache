@@ -3,7 +3,9 @@
 // Full working example demonstrating every new feature of OfflineHttpClient.
 // Run on a device/emulator — it will work online and gracefully degrade offline.
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:offline_first_cache/offline_first_cache.dart';
 
@@ -102,16 +104,16 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('Offline First Demo'),
         actions: [
-          // --- Feature: Queue size badge via ValueNotifier ---
-          ValueListenableBuilder<int>(
-            valueListenable: widget.client.queueSizeNotifier,
-            builder: (_, count, __) => Padding(
-              padding: const EdgeInsets.all(8),
-              child: Badge(
-                isLabelVisible: count > 0,
-                label: Text('$count'),
-                child: const Icon(Icons.cloud_upload_outlined),
-              ),
+          // --- Feature: Drop-in QueueBadge widget ---
+          QueueBadge(
+            client: widget.client,
+            child: IconButton(
+              icon: const Icon(Icons.cloud_sync_outlined),
+              tooltip: 'Flush queue',
+              onPressed: () => _run(() async {
+                await widget.client.retryPending();
+                _log('🔄 Flushed queue');
+              }),
             ),
           ),
           IconButton(
@@ -132,135 +134,176 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Status output
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : Text(
-                      _output,
-                      style: const TextStyle(fontFamily: 'monospace'),
+      body: Column(
+        children: [
+          // --- Feature: Drop-in SyncStatusBanner widget ---
+          SyncStatusBanner(client: widget.client),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ListView(
+                children: [
+                  // Status output
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(8),
                     ),
-            ),
-            const SizedBox(height: 16),
+                    child: _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : Text(
+                            _output,
+                            style: const TextStyle(fontFamily: 'monospace'),
+                          ),
+                  ),
+                  const SizedBox(height: 16),
 
-            // --- Feature: GET with tag-based cache invalidation ---
-            _FeatureButton(
-              icon: Icons.download,
-              label: 'GET /posts/1 (cached, tagged "posts")',
-              onTap: () => _run(() async {
-                final res = await widget.client.get(
-                  '/posts/1',
-                  cacheTags: ['posts'],
-                  cacheTtl: const Duration(minutes: 10),
-                );
-                _log(
-                  '✅ ${res.statusCode}: ${res.data.toString().substring(0, 60)}...',
-                );
-              }),
-            ),
+                  // --- Feature: GET with tag-based cache invalidation ---
+                  _FeatureButton(
+                    icon: Icons.download,
+                    label: 'GET /posts/1 (cached, tagged "posts")',
+                    onTap: () => _run(() async {
+                      final res = await widget.client.get(
+                        '/posts/1',
+                        cacheTags: ['posts'],
+                        cacheTtl: const Duration(minutes: 10),
+                      );
+                      _log(
+                        '✅ ${res.statusCode}: ${res.data.toString().substring(0, 60)}...',
+                      );
+                    }),
+                  ),
 
-            // --- Feature: Tag-based invalidation ---
-            _FeatureButton(
-              icon: Icons.delete_sweep,
-              label: 'Invalidate cache tag "posts"',
-              onTap: () => _run(() async {
-                final count = await widget.client.invalidateCacheByTag('posts');
-                _log(
-                  '🗑️ Invalidated $count cached entry/entries tagged "posts"',
-                );
-              }),
-            ),
+                  // --- Feature: Tag-based invalidation ---
+                  _FeatureButton(
+                    icon: Icons.delete_sweep,
+                    label: 'Invalidate cache tag "posts"',
+                    onTap: () => _run(() async {
+                      final count =
+                          await widget.client.invalidateCacheByTag('posts');
+                      _log(
+                        '🗑️ Invalidated $count cached entry/entries tagged "posts"',
+                      );
+                    }),
+                  ),
 
-            // --- Feature: POST with priority + request TTL ---
-            _FeatureButton(
-              icon: Icons.send,
-              label: 'POST /posts (high priority, 1h TTL)',
-              onTap: () => _run(() async {
-                final res = await widget.client.post(
-                  '/posts',
-                  data: {
-                    'title': 'My Post',
-                    'body': 'Hello world',
-                    'userId': 1,
-                  },
-                  priority: 2, // high
-                  requestTtl: const Duration(hours: 1),
-                );
-                if (res.statusCode == 202) {
-                  final queued = res.data['_offline_queued'] as bool? ?? false;
-                  final deduped =
-                      res.data['_offline_deduped'] as bool? ?? false;
-                  _log(
-                    queued
-                        ? '📦 Queued offline (id=${res.data["id"]})'
-                        : deduped
-                        ? '♻️ Deduplicated — already in queue'
-                        : '',
-                  );
-                } else {
-                  _log('✅ ${res.statusCode}: Posted (id=${res.data["id"]})');
-                }
-              }),
-            ),
+                  // --- Feature: POST with priority + request TTL ---
+                  _FeatureButton(
+                    icon: Icons.send,
+                    label: 'POST /posts (high priority, 1h TTL)',
+                    onTap: () => _run(() async {
+                      final res = await widget.client.post(
+                        '/posts',
+                        data: {
+                          'title': 'My Post',
+                          'body': 'Hello world',
+                          'userId': 1,
+                        },
+                        priority: 2, // high
+                        requestTtl: const Duration(hours: 1),
+                      );
+                      if (res.statusCode == 202) {
+                        final queued =
+                            res.data['_offline_queued'] as bool? ?? false;
+                        final deduped =
+                            res.data['_offline_deduped'] as bool? ?? false;
+                        _log(
+                          queued
+                              ? '📦 Queued offline (id=${res.data["id"]})'
+                              : deduped
+                                  ? '♻️ Deduplicated — already in queue'
+                                  : '',
+                        );
+                      } else {
+                        _log(
+                            '✅ ${res.statusCode}: Posted (id=${res.data["id"]})');
+                      }
+                    }),
+                  ),
 
-            // --- Feature: Replay dead letters ---
-            _FeatureButton(
-              icon: Icons.replay,
-              label: 'Replay all dead letters',
-              onTap: () => _run(() async {
-                final count = await widget.client.replayDeadLetters();
-                _log(
-                  '↩️ Replayed $count dead-letter request(s) back into queue',
-                );
-              }),
-            ),
+                  // --- Feature: Replay dead letters ---
+                  _FeatureButton(
+                    icon: Icons.replay,
+                    label: 'Replay all dead letters',
+                    onTap: () => _run(() async {
+                      final count = await widget.client.replayDeadLetters();
+                      _log(
+                        '↩️ Replayed $count dead-letter request(s) back into queue',
+                      );
+                    }),
+                  ),
 
-            // --- Feature: Manual retry + queue flush ---
-            _FeatureButton(
-              icon: Icons.cloud_sync,
-              label: 'Flush pending queue now',
-              onTap: () => _run(() async {
-                await widget.client.retryPending();
-                _log(
-                  '🔄 Queue flush complete. Pending: ${widget.client.queueLength}',
-                );
-              }),
-            ),
+                  // --- Feature: Manual retry + queue flush ---
+                  _FeatureButton(
+                    icon: Icons.cloud_sync,
+                    label: 'Flush pending queue now',
+                    onTap: () => _run(() async {
+                      await widget.client.retryPending();
+                      _log(
+                        '🔄 Queue flush complete. Pending: ${widget.client.queueLength}',
+                      );
+                    }),
+                  ),
 
-            // --- Feature: Cache stats ---
-            _FeatureButton(
-              icon: Icons.storage,
-              label: 'Show cache + queue stats',
-              onTap: () => _run(() async {
-                _log(
-                  '📊 Cache: ${widget.client.cacheSize} items\n'
-                  '📬 Queue: ${widget.client.queueLength} pending\n'
-                  '☠️  Dead letter: ${widget.client.deadLetterLength} items',
-                );
-              }),
-            ),
+                  // --- Feature: Cache stats ---
+                  _FeatureButton(
+                    icon: Icons.storage,
+                    label: 'Show cache + queue stats',
+                    onTap: () => _run(() async {
+                      _log(
+                        '📊 Cache: ${widget.client.cacheSize} items\n'
+                        '📬 Queue: ${widget.client.queueLength} pending\n'
+                        '☠️  Dead letter: ${widget.client.deadLetterLength} items',
+                      );
+                    }),
+                  ),
 
-            // --- Feature: Purge expired cache entries ---
-            _FeatureButton(
-              icon: Icons.cleaning_services,
-              label: 'Purge expired cache',
-              onTap: () => _run(() async {
-                final purged = await widget.client.purgeExpiredCache();
-                _log('🧹 Purged $purged expired cache entries');
-              }),
+                  // --- Feature: Offline Multipart / File Upload ---
+                  _FeatureButton(
+                    icon: Icons.attach_file,
+                    label: 'POST multipart upload (queues offline)',
+                    onTap: () => _run(() async {
+                      final tempFile = File(
+                          '${Directory.systemTemp.path}/demo_doc.txt')
+                        ..writeAsStringSync(
+                            'Offline document uploaded at ${DateTime.now()}');
+
+                      final res = await widget.client.postMultipart(
+                        '/posts',
+                        fields: {'title': 'Receipt', 'userId': '1'},
+                        files: [
+                          OfflineFile(
+                            key: 'file',
+                            path: tempFile.path,
+                            filename: 'demo_doc.txt',
+                            contentType: 'text/plain',
+                          ),
+                        ],
+                      );
+                      if (res.statusCode == 202) {
+                        _log(
+                            '📦 Multipart file queued offline (id=${res.data["id"]})');
+                      } else {
+                        _log('✅ Multipart uploaded: ${res.statusCode}');
+                      }
+                    }),
+                  ),
+
+                  // --- Feature: Purge expired cache entries ---
+                  _FeatureButton(
+                    icon: Icons.cleaning_services,
+                    label: 'Purge expired cache',
+                    onTap: () => _run(() async {
+                      final purged = await widget.client.purgeExpiredCache();
+                      _log('🧹 Purged $purged expired cache entries');
+                    }),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

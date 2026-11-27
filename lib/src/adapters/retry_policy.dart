@@ -27,7 +27,10 @@ class DefaultOfflineRetryPolicy implements OfflineRetryPolicy {
       final statusCode = response.statusCode ?? 0;
       // Client errors (HTTP 4xx, except 408 Request Timeout and 429 Too Many Requests)
       // indicate the payload or request is malformed/unauthorized and should not be retried.
-      if (statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 429) {
+      if (statusCode >= 400 &&
+          statusCode < 500 &&
+          statusCode != 408 &&
+          statusCode != 429) {
         return false;
       }
     }

@@ -36,6 +36,9 @@ It handles offline GET caching (with tag invalidation, stale-while-revalidate) a
 - 🖥️ **Queue Inspector UI**: A built-in debug panel widget (`QueueInspector`) to monitor pending requests, inspect headers/payloads, replay dead letters, and trigger manual retries.
 - 🔁 **Custom Retry Policies**: Fully control retry flow by deciding which HTTP status codes or exception types should trigger retries or go straight to the Dead Letter Queue.
 - ⚡ **Optimistic Cache-Queue Merging**: Query pending mutations in real-time to merge offline updates with cached responses, providing a zero-latency, seamless Optimistic UI experience.
+- 🖼️ **Offline Multipart & File Upload Queuing**: Safely queue file/media uploads (`postMultipart`, `putMultipart`) taken offline without database bloat. Files are streamed directly upon reconnection.
+- 🏷️ **HTTP `Cache-Control` Header Parsing**: Parses server response directives (`max-age`, `stale-while-revalidate`, `no-store`, `no-cache`, `Age`) so backend caching policies dictate TTL automatically.
+- 🎨 **Drop-in Reactive UI Widgets**: Includes `OfflineBuilder`, `SyncStatusBanner`, and `QueueBadge` for zero-boilerplate offline UI experiences.
 
 ---
 
@@ -223,6 +226,105 @@ client.events.listen((event) {
     print('Request moved to DLQ: ${event.reason}');
   }
 });
+```
+
+---
+
+---
+
+## Drop-in UI Widgets
+
+Build clean, reactive offline UI without writing stream boilerplate:
+
+### 1. `SyncStatusBanner`
+An animated banner that appears when the device goes offline or while changes are syncing:
+
+```dart
+Scaffold(
+  body: Column(
+    children: [
+      // Drop at the top of your screen or body:
+      SyncStatusBanner(client: client),
+      Expanded(child: MainContent()),
+    ],
+  ),
+);
+```
+
+### 2. `OfflineBuilder`
+Rebuilds your UI automatically when connectivity or the offline mutation queue changes:
+
+```dart
+OfflineBuilder(
+  client: client,
+  builder: (context, isOnline, pendingCount, child) {
+    return Text(
+      isOnline ? 'Online' : 'Offline ($pendingCount pending changes)',
+    );
+  },
+);
+```
+
+### 3. `QueueBadge`
+Wraps any action widget (like an `IconButton` in an `AppBar`) with a badge showing pending mutations:
+
+```dart
+AppBar(
+  actions: [
+    QueueBadge(
+      client: client,
+      child: IconButton(
+        icon: const Icon(Icons.cloud_upload_outlined),
+        onPressed: () => client.retryPending(),
+      ),
+    ),
+  ],
+);
+```
+
+---
+
+## Offline File & Multipart Uploads
+
+Queue image, photo, or document uploads taken while offline:
+
+```dart
+final response = await client.postMultipart(
+  '/api/documents',
+  fields: {
+    'title': 'Signed Contract',
+    'userId': '12345',
+  },
+  files: [
+    OfflineFile(
+      key: 'attachment',
+      path: file.path,
+      filename: 'contract.pdf',
+      contentType: 'application/pdf',
+    ),
+  ],
+);
+
+if (response.statusCode == 202) {
+  print('Document queued offline! Will upload when back online.');
+}
+```
+
+Files are kept on disk and only streamed to the network upon reconnection, avoiding database memory exhaustion.
+
+---
+
+## HTTP `Cache-Control` Header Parsing
+
+By default, `OfflineHttpClient` parses and respects standard HTTP caching headers sent by your backend:
+- `Cache-Control: no-store`: Skips local caching completely.
+- `Cache-Control: max-age=3600`: Sets cache TTL to 1 hour (factoring in the `Age` header if present).
+- `Cache-Control: no-cache`: Stores with 0s TTL, guaranteeing revalidation with `ETag` or `Last-Modified`.
+- `Cache-Control: stale-while-revalidate=...`: Configures background revalidation windows.
+
+```dart
+// Server returns: Cache-Control: public, max-age=300
+final response = await client.get('/products'); // Cached for exactly 300s
 ```
 
 ---

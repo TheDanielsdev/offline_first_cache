@@ -15,9 +15,9 @@ class CacheManager {
     required OfflineLogger logger,
     required void Function(OfflineEvent) emit,
     this.maxItems = 200,
-  }) : _box = box,
-       _logger = logger,
-       _emit = emit;
+  })  : _box = box,
+        _logger = logger,
+        _emit = emit;
 
   /// Read from cache. Returns null if missing or hard-expired.
   CachedItem? read(String key) {
@@ -40,7 +40,8 @@ class CacheManager {
   void _updateLastAccessed(CachedItem item) {
     item.lastAccessedAt = DateTime.now();
     item.save().catchError((e) {
-      _logger.warning('Failed to save last accessed timestamp for ${item.key}: $e');
+      _logger.warning(
+          'Failed to save last accessed timestamp for ${item.key}: $e');
     });
   }
 
@@ -101,6 +102,7 @@ class CacheManager {
   }
 
   int get itemCount => _box.length;
+  Box<CachedItem> get cacheBox => _box;
 
   /// LRU eviction: remove oldest (by lastAccessed) when over maxItems.
   Future<void> _enforceSizeLimit() async {

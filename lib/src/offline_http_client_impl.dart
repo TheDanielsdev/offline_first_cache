@@ -7,11 +7,14 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:offline_first_cache/src/adapters/cache_control.dart';
 import 'package:offline_first_cache/src/adapters/cache_manager.dart';
+import 'package:offline_first_cache/src/adapters/multipart_queue_helper.dart';
 import 'package:offline_first_cache/src/adapters/offline_event.dart';
 import 'package:offline_first_cache/src/adapters/offline_logger.dart';
 import 'package:offline_first_cache/src/adapters/queue_manager.dart';
 import 'package:offline_first_cache/src/adapters/retry_policy.dart';
+import 'package:offline_first_cache/src/models/offline_file.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'models/pending_request.dart';
 import 'models/cached_item.dart';
@@ -42,6 +45,10 @@ class OfflineClientConfig {
   /// Custom pluggable retry policy.
   final OfflineRetryPolicy? retryPolicy;
 
+  /// Whether to parse and respect HTTP `Cache-Control` (`max-age`, `no-store`, `no-cache`)
+  /// and `Age` response headers when determining cache TTL and eligibility.
+  final bool respectCacheControlHeaders;
+
   const OfflineClientConfig({
     this.defaultCacheTtl = const Duration(minutes: 30),
     this.defaultRequestTtl,
@@ -50,6 +57,7 @@ class OfflineClientConfig {
     this.staleWhileRevalidate = true,
     this.logLevel = OfflineLogLevel.info,
     this.retryPolicy,
+    this.respectCacheControlHeaders = true,
   });
 }
 
@@ -75,8 +83,9 @@ class OfflineHttpClient {
   late QueueManager _queue;
   late final OfflineRetryPolicy _retryPolicy;
 
-  final Connectivity _connectivity = Connectivity();
+  final Connectivity _connectivity;
   StreamSubscription? _connectivitySub;
+  StreamSubscription? _eventSub;
 
   bool _isOnline = true;
   bool get isOnline => _isOnline;
@@ -113,13 +122,15 @@ class OfflineHttpClient {
     OfflineClientConfig config = const OfflineClientConfig(),
     FlutterSecureStorage? secureStorage,
     OfflineLogger? logger,
+    Connectivity? connectivity,
   })  : _config = config,
         _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+        _connectivity = connectivity ?? Connectivity(),
         _logger = logger ?? ConsoleOfflineLogger(minLevel: config.logLevel) {
     _retryPolicy = config.retryPolicy ??
         DefaultOfflineRetryPolicy(maxRetries: config.maxRetries);
     queueSizeNotifier = ValueNotifier(0);
-    events.listen((e) {
+    _eventSub = events.listen((e) {
       if (e is RequestQueuedEvent ||
           e is RetrySucceededEvent ||
           e is RequestDeadLetteredEvent ||
@@ -312,6 +323,101 @@ class OfflineHttpClient {
         skipQueue: skipQueue,
       );
 
+  /// POST multipart / file upload — automatically queued offline if connection fails.
+  Future<Response> postMultipart(
+    String path, {
+    Map<String, dynamic> fields = const {},
+    List<OfflineFile> files = const [],
+    Options? options,
+    int priority = 1,
+    Duration? requestTtl,
+    bool skipQueue = false,
+  }) =>
+      _mutateMultipart(
+        'POST',
+        path,
+        fields: fields,
+        files: files,
+        options: options,
+        priority: priority,
+        requestTtl: requestTtl,
+        skipQueue: skipQueue,
+      );
+
+  /// PUT multipart / file upload — automatically queued offline if connection fails.
+  Future<Response> putMultipart(
+    String path, {
+    Map<String, dynamic> fields = const {},
+    List<OfflineFile> files = const [],
+    Options? options,
+    int priority = 1,
+    Duration? requestTtl,
+    bool skipQueue = false,
+  }) =>
+      _mutateMultipart(
+        'PUT',
+        path,
+        fields: fields,
+        files: files,
+        options: options,
+        priority: priority,
+        requestTtl: requestTtl,
+        skipQueue: skipQueue,
+      );
+
+  /// PATCH multipart / file upload — automatically queued offline if connection fails.
+  Future<Response> patchMultipart(
+    String path, {
+    Map<String, dynamic> fields = const {},
+    List<OfflineFile> files = const [],
+    Options? options,
+    int priority = 1,
+    Duration? requestTtl,
+    bool skipQueue = false,
+  }) =>
+      _mutateMultipart(
+        'PATCH',
+        path,
+        fields: fields,
+        files: files,
+        options: options,
+        priority: priority,
+        requestTtl: requestTtl,
+        skipQueue: skipQueue,
+      );
+
+  Future<Response> _mutateMultipart(
+    String method,
+    String path, {
+    Map<String, dynamic> fields = const {},
+    List<OfflineFile> files = const [],
+    Options? options,
+    int priority = 1,
+    Duration? requestTtl,
+    bool skipQueue = false,
+  }) async {
+    final payload = MultipartQueueHelper.createQueuedBody(
+      fields: fields,
+      files: files,
+    );
+
+    final extra = {
+      ...?options?.extra,
+      '_priority': priority,
+      if (requestTtl != null) '_request_ttl_ms': requestTtl.inMilliseconds,
+      if (skipQueue) '_skip_queue': true,
+      '_multipart_payload': payload,
+    };
+
+    final formData = await MultipartQueueHelper.rebuildFormData(payload);
+
+    return _dio.request(
+      path,
+      data: formData,
+      options: (options ?? Options()).copyWith(method: method, extra: extra),
+    );
+  }
+
   Future<Response> _mutate(
     String method,
     String path, {
@@ -396,34 +502,55 @@ class OfflineHttpClient {
 
         try {
           final opts = Options(headers: request.headers);
+          final dynamic requestData;
+          if (MultipartQueueHelper.isMultipartBody(request.body)) {
+            try {
+              requestData =
+                  await MultipartQueueHelper.rebuildFormData(request.body);
+            } on FileSystemException catch (e) {
+              _logger.error(
+                'Queued multipart file missing from disk: ${e.message}',
+                error: e,
+              );
+              await _queue.moveToDeadLetter(
+                request,
+                'File missing from disk: ${e.message} (${e.path ?? ""})',
+              );
+              deadLettered++;
+              continue;
+            }
+          } else {
+            requestData = request.body;
+          }
+
           Response res;
 
           switch (request.method.toUpperCase()) {
             case 'POST':
               res = await _dio.post(
                 request.url,
-                data: request.body,
+                data: requestData,
                 options: opts,
               );
               break;
             case 'PUT':
               res = await _dio.put(
                 request.url,
-                data: request.body,
+                data: requestData,
                 options: opts,
               );
               break;
             case 'PATCH':
               res = await _dio.patch(
                 request.url,
-                data: request.body,
+                data: requestData,
                 options: opts,
               );
               break;
             case 'DELETE':
               res = await _dio.delete(
                 request.url,
-                data: request.body,
+                data: requestData,
                 options: opts,
               );
               break;
@@ -700,9 +827,11 @@ class OfflineHttpClient {
 
   Future<void> dispose() async {
     await _connectivitySub?.cancel();
+    await _eventSub?.cancel();
     await _eventController.close();
     await _queue.queueBox.close();
     await _queue.deadLetterBox.close();
+    await _cache.cacheBox.close();
     queueSizeNotifier.dispose();
   }
 
@@ -717,7 +846,8 @@ class OfflineHttpClient {
   }
 
   void _installInterceptors() {
-    _logger.debug('Installing interceptor. Current length: ${_dio.interceptors.length}');
+    _logger.debug(
+        'Installing interceptor. Current length: ${_dio.interceptors.length}');
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -814,9 +944,13 @@ class OfflineHttpClient {
                   ? Duration(milliseconds: ttlMs)
                   : _config.defaultRequestTtl;
 
-              final body = options.data is Map
-                  ? Map<String, dynamic>.from(options.data as Map)
-                  : <String, dynamic>{'raw': options.data?.toString()};
+              final body = options.extra.containsKey('_multipart_payload')
+                  ? Map<String, dynamic>.from(
+                      options.extra['_multipart_payload'] as Map,
+                    )
+                  : (options.data is Map
+                      ? Map<String, dynamic>.from(options.data as Map)
+                      : <String, dynamic>{'raw': options.data?.toString()});
 
               final id = await _queue.enqueue(
                 method: method,
@@ -842,7 +976,8 @@ class OfflineHttpClient {
                 ),
               );
             } catch (e, stack) {
-              _logger.error('Error in queue interceptor', error: e, stackTrace: stack);
+              _logger.error('Error in queue interceptor',
+                  error: e, stackTrace: stack);
               rethrow;
             }
           }
@@ -866,9 +1001,37 @@ class OfflineHttpClient {
   }
 
   Future<void> _writeCacheFromResponse(Response response) async {
+    final cacheControlHeader = response.headers.value('cache-control');
+    final cacheControl = _config.respectCacheControlHeaders
+        ? CacheControl.parse(cacheControlHeader)
+        : null;
+
+    if (cacheControl != null && cacheControl.noStore) {
+      _logger.debug(
+        'Skipping cache write: Cache-Control no-store present for ${response.requestOptions.uri}',
+      );
+      return;
+    }
+
     final key = response.requestOptions.uri.toString();
-    final ttl = response.requestOptions.extra['cache_ttl_seconds'] as int? ??
-        _config.defaultCacheTtl.inSeconds;
+    final explicitTtl =
+        response.requestOptions.extra['cache_ttl_seconds'] as int?;
+
+    final int ttl;
+    if (explicitTtl != null) {
+      ttl = explicitTtl;
+    } else if (cacheControl != null) {
+      if (cacheControl.noCache) {
+        ttl = 0;
+      } else {
+        final ageHeader = response.headers.value('age');
+        ttl = cacheControl.computeTtlSeconds(ageHeader: ageHeader) ??
+            _config.defaultCacheTtl.inSeconds;
+      }
+    } else {
+      ttl = _config.defaultCacheTtl.inSeconds;
+    }
+
     final tags = (response.requestOptions.extra['_cache_tags'] as List?)
             ?.cast<String>() ??
         <String>[];

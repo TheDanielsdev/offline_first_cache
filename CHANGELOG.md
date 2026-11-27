@@ -1,3 +1,21 @@
+## 0.1.0
+
+* **Drop-in UI Widgets:**
+  - Added `OfflineBuilder`: reactive widget rebuilding on connectivity and queue mutations.
+  - Added `SyncStatusBanner`: animated status banner indicating offline mode, syncing progress, and online status.
+  - Added `QueueBadge`: badged wrapper widget for action buttons (e.g. AppBar icons) showing pending sync count.
+* **Offline Multipart & File Uploads:**
+  - Added `OfflineFile` and `MultipartQueueHelper` to queue file and media uploads taken offline.
+  - Added `postMultipart`, `putMultipart`, and `patchMultipart` on `OfflineHttpClient`.
+  - Streams files safely from disk on queue flush without database memory bloat.
+* **HTTP `Cache-Control` Header Parsing:**
+  - Added `CacheControl` parser respecting `max-age`, `s-maxage`, `stale-while-revalidate`, `no-store`, `no-cache`, and `Age` response headers.
+  - Configurable via `respectCacheControlHeaders` on `OfflineClientConfig`.
+* **Static Analysis & Flutter 3.50+ Compatibility:**
+  - Suppressed deprecated member use on `package:flutter/material.dart` for future Flutter versions while maintaining backwards compatibility down to Flutter 3.24.0.
+  - Closed cache storage box on client disposal.
+  - Standardized code formatting across all files.
+
 ## 0.0.10
 
 * **Package Metadata:** Refined package description and pubspec metadata formatting.

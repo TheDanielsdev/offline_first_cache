@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:offline_first_cache/src/models/cached_item.dart';
@@ -7,18 +8,18 @@ import '../models/pending_request.dart';
 /// Priority label and color for display.
 extension _PriorityDisplay on RequestPriority {
   String get label => switch (this) {
-    RequestPriority.low => 'Low',
-    RequestPriority.normal => 'Normal',
-    RequestPriority.high => 'High',
-    RequestPriority.critical => 'Critical',
-  };
+        RequestPriority.low => 'Low',
+        RequestPriority.normal => 'Normal',
+        RequestPriority.high => 'High',
+        RequestPriority.critical => 'Critical',
+      };
 
   Color get color => switch (this) {
-    RequestPriority.low => Colors.grey,
-    RequestPriority.normal => Colors.blue,
-    RequestPriority.high => Colors.orange,
-    RequestPriority.critical => Colors.red,
-  };
+        RequestPriority.low => Colors.grey,
+        RequestPriority.normal => Colors.blue,
+        RequestPriority.high => Colors.orange,
+        RequestPriority.critical => Colors.red,
+      };
 }
 
 /// Developer debug panel for inspecting the offline queue and dead letter queue.
@@ -507,13 +508,13 @@ class _MethodBadge extends StatelessWidget {
   const _MethodBadge({required this.method});
 
   Color get _color => switch (method.toUpperCase()) {
-    'GET' => Colors.green,
-    'POST' => Colors.blue,
-    'PUT' => Colors.orange,
-    'PATCH' => Colors.purple,
-    'DELETE' => Colors.red,
-    _ => Colors.grey,
-  };
+        'GET' => Colors.green,
+        'POST' => Colors.blue,
+        'PUT' => Colors.orange,
+        'PATCH' => Colors.purple,
+        'DELETE' => Colors.red,
+        _ => Colors.grey,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -638,12 +639,10 @@ class _ExpandableSectionState extends State<_ExpandableSection> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(8),
-              decoration:
-                  BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(4),
-                      )
-                      as BoxDecoration?,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(4),
+              ) as BoxDecoration?,
               child: Text(
                 widget.content,
                 style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
